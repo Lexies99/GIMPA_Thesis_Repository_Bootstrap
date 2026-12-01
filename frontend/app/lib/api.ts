@@ -2978,4 +2978,293 @@ export async function apiGetDashboardLiveMetrics(
   return handleResponse<ApiDashboardLiveMetrics>(response)
 }
 
+// ----------------------------------------------------
+// Platform Features: Audit Track, Terms & Conditions, Project Work, Archives
+// ----------------------------------------------------
+
+export interface ApiAuditTrackEntry {
+  id: number
+  actor_id?: number | null
+  actor_name?: string | null
+  actor_email?: string | null
+  actor_role?: string | null
+  category: string
+  action: string
+  target_type?: string | null
+  target_id?: string | null
+  details?: string | null
+  ip_address?: string | null
+  created_at?: string | null
+}
+
+export interface ApiTermsPolicy {
+  audience: "registrar" | "student"
+  version: string
+  title: string
+  content: string
+  updated_by_name?: string | null
+  updated_at?: string | null
+}
+
+export interface ApiTermsStatusResponse {
+  audience: "registrar" | "student"
+  accepted_current: boolean
+  accepted_at?: string | null
+  issued_by_name?: string | null
+  active_policy?: ApiTermsPolicy | null
+  student_policy?: ApiTermsPolicy | null
+  registrar_policy?: ApiTermsPolicy | null
+  acceptances: Array<{
+    id: number
+    user_id: number
+    user_name: string
+    user_email: string
+    audience: string
+    terms_version: string
+    issued_by_name: string
+    accepted: boolean
+    accepted_at?: string | null
+  }>
+}
+
+export interface ApiProjectWorkStudent {
+  id: number
+  student_user_id?: number | null
+  student_id_code?: string | null
+  student_email?: string | null
+  student_name?: string | null
+  submission_file_name?: string | null
+  submission_notes?: string | null
+  submitted_at?: string | null
+  grade?: number | null
+  lecturer_feedback?: string | null
+  status: string
+}
+
+export interface ApiProjectWork {
+  id: number
+  title: string
+  course_code?: string | null
+  description?: string | null
+  instructions?: string | null
+  academic_year: string
+  semester: string
+  deadline?: string | null
+  school?: string | null
+  department?: string | null
+  lecturer_id: number
+  lecturer_name?: string | null
+  status: string
+  created_at?: string | null
+  assigned_count: number
+  submitted_count: number
+  students: ApiProjectWorkStudent[]
+}
+
+export interface ApiThesisArchiveItem {
+  paper_id: number
+  archive_ref_code: string
+  title: string
+  abstract?: string | null
+  authors: string[]
+  school: string
+  department: string
+  degree_level: string
+  year: number
+  status: string
+  preservation_status: string
+  archive_notes?: string | null
+  archived_by_name?: string | null
+  archived_at?: string | null
+  file_name?: string | null
+}
+
+export async function apiGetAuditTrack(
+  accessToken: string,
+  params?: { category?: string; search?: string; limit?: number },
+): Promise<ApiAuditTrackEntry[]> {
+  const url = new URL(`${apiBase}/platform/audit-track`, window.location.origin)
+  if (params?.category && params.category !== "ALL") url.searchParams.set("category", params.category)
+  if (params?.search) url.searchParams.set("search", params.search)
+  if (params?.limit) url.searchParams.set("limit", String(params.limit))
+  const response = await fetch(url.toString(), {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  return handleResponse<ApiAuditTrackEntry[]>(response)
+}
+
+export async function apiGetPublicTerms(): Promise<Record<string, ApiTermsPolicy>> {
+  const response = await fetch(`${apiBase}/platform/terms/public`)
+  return handleResponse<Record<string, ApiTermsPolicy>>(response)
+}
+
+export async function apiGetTermsStatus(accessToken: string): Promise<ApiTermsStatusResponse> {
+  const response = await fetch(`${apiBase}/platform/terms/status`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  return handleResponse<ApiTermsStatusResponse>(response)
+}
+
+export async function apiAcceptTerms(
+  accessToken: string,
+  audience: "student" | "registrar",
+  issuedByName?: string,
+): Promise<{ status: string; audience: string; version: string }> {
+  const response = await fetch(`${apiBase}/platform/terms/accept`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ audience, issued_by_name: issuedByName }),
+  })
+  return handleResponse<{ status: string; audience: string; version: string }>(response)
+}
+
+export async function apiUpdateTermsPolicy(
+  accessToken: string,
+  payload: { audience: "student" | "registrar"; version: string; title: string; content: string; notify_students?: boolean },
+): Promise<{ status: string; version: string; notified_students: number }> {
+  const response = await fetch(`${apiBase}/platform/terms/policy`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify(payload),
+  })
+  return handleResponse<{ status: string; version: string; notified_students: number }>(response)
+}
+
+export async function apiGetProjectWorks(accessToken: string): Promise<ApiProjectWork[]> {
+  const response = await fetch(`${apiBase}/platform/project-works`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  return handleResponse<ApiProjectWork[]>(response)
+}
+
+export async function apiCreateProjectWork(
+  accessToken: string,
+  formData: FormData,
+): Promise<ApiProjectWork> {
+  const response = await fetch(`${apiBase}/platform/project-works`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` },
+    body: formData,
+  })
+  return handleResponse<ApiProjectWork>(response)
+}
+
+export async function apiUploadProjectWorkStudents(
+  accessToken: string,
+  projectId: number,
+  formData: FormData,
+): Promise<ApiProjectWork> {
+  const response = await fetch(`${apiBase}/platform/project-works/${projectId}/upload-students`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` },
+    body: formData,
+  })
+  return handleResponse<ApiProjectWork>(response)
+}
+
+export async function apiRemoveProjectWorkStudent(
+  accessToken: string,
+  projectId: number,
+  assignmentId: number,
+): Promise<{ status: string }> {
+  const response = await fetch(`${apiBase}/platform/project-works/${projectId}/students/${assignmentId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  return handleResponse<{ status: string }>(response)
+}
+
+export async function apiSubmitProjectWork(
+  accessToken: string,
+  projectId: number,
+  file: File,
+  notes: string,
+): Promise<ApiProjectWork> {
+  const formData = new FormData()
+  formData.append("file", file)
+  formData.append("notes", notes)
+  const response = await fetch(`${apiBase}/platform/project-works/${projectId}/submit`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` },
+    body: formData,
+  })
+  return handleResponse<ApiProjectWork>(response)
+}
+
+export async function apiGradeProjectWork(
+  accessToken: string,
+  projectId: number,
+  assignmentId: number,
+  grade: number,
+  lecturer_feedback: string,
+): Promise<ApiProjectWork> {
+  const response = await fetch(`${apiBase}/platform/project-works/${projectId}/students/${assignmentId}/grade`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ grade, lecturer_feedback }),
+  })
+  return handleResponse<ApiProjectWork>(response)
+}
+
+export async function apiDownloadProjectWorkSubmission(
+  accessToken: string,
+  projectId: number,
+  assignmentId: number,
+): Promise<{ blob: Blob; filename: string }> {
+  const response = await fetch(`${apiBase}/platform/project-works/${projectId}/students/${assignmentId}/download`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  if (!response.ok) {
+    throw new Error("Failed to download submission")
+  }
+  const cd = response.headers.get("Content-Disposition") || ""
+  const match = cd.match(/filename="?([^"]+)"?/)
+  const filename = match ? match[1] : `project-work-${assignmentId}.pdf`
+  const blob = await response.blob()
+  return { blob, filename }
+}
+
+export async function apiGetThesisArchives(
+  accessToken: string,
+  params?: { q?: string; year?: string; school?: string; department?: string; degree_level?: string; preservation_status?: string },
+): Promise<ApiThesisArchiveItem[]> {
+  const url = new URL(`${apiBase}/platform/archives`, window.location.origin)
+  if (params?.q) url.searchParams.set("q", params.q)
+  if (params?.year && params.year !== "ALL") url.searchParams.set("year", params.year)
+  if (params?.school && params.school !== "ALL") url.searchParams.set("school", params.school)
+  if (params?.department && params.department !== "ALL") url.searchParams.set("department", params.department)
+  if (params?.degree_level && params.degree_level !== "ALL") url.searchParams.set("degree_level", params.degree_level)
+  if (params?.preservation_status && params.preservation_status !== "ALL") url.searchParams.set("preservation_status", params.preservation_status)
+  const response = await fetch(url.toString(), {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  })
+  return handleResponse<ApiThesisArchiveItem[]>(response)
+}
+
+export async function apiUpdateThesisArchive(
+  accessToken: string,
+  paperId: number,
+  preservation_status: string,
+  archive_notes: string,
+): Promise<{ status: string; archive_ref_code: string; preservation_status: string }> {
+  const response = await fetch(`${apiBase}/platform/archives/${paperId}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ preservation_status, archive_notes }),
+  })
+  return handleResponse<{ status: string; archive_ref_code: string; preservation_status: string }>(response)
+}
+
 

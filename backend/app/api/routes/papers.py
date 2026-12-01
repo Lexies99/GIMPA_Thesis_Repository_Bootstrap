@@ -1479,6 +1479,8 @@ def read_my_papers(
         limit=200,
         created_by_id=current_user.id,
     )
+    # Enforce 1 active submission at a time for students: return at most 1 active (in-progress) submission
+    # plus any completed prior degree submissions (e.g., Undergraduate completed before Master's).
     active_papers = [
         p for p in papers if (p.status or "").strip().lower() not in _COMPLETED_OR_TERMINAL_PAPER_STATUSES
     ]
@@ -3586,6 +3588,147 @@ def supervisor_update_checklist(
     return _to_paper_read(paper, db, current_user)
 
 
+def _auto_backfill_supervisor_slot(db: Session, supervisor_id: int | None, actor: User | None = None) -> Paper | None:
+    """
+    When a supervisor finishes a student's work (e.g. drops from 5 active students to 4),
+    automatically finds the next unassigned waiting student whose project matches the
+    supervisor's field (specialization, research_interests, or department) and assigns them.
+    """
+    if not supervisor_id:
+        return None
+    sup = db.query(User).filter(User.id == supervisor_id, User.is_active.is_(True)).first()
+    if not sup:
+        return None
+
+    ceiling = sup.max_student_ceiling or 5
+    post_supervision_statuses = {
+        "phase4_pending_examiners",
+        "phase4_marking",
+        "phase4_examination_completed",
+        "phase5_pending_coordinator",
+        "phase5_pending_hod",
+        "phase5_pending_hod_and_coordinator",
+        "phase5_approved_for_library",
+        "approved_for_library",
+        "approved",
+        "published",
+        "phase5_published",
+        "phase5_certified",
+        "rejected",
+    }
+    active_count = (
+        db.query(Paper)
+        .filter(
+            Paper.supervisor_id == sup.id,
+            ~Paper.status.in_(list(post_supervision_statuses)),
+        )
+        .count()
+    )
+    if active_count >= ceiling:
+        return None
+
+    waiting_statuses = [
+        "phase1_proposal_submitted",
+        "phase1_topic_accepted",
+        "phase2_pending_supervisor",
+        "phase2_pending_coordinator",
+        "pending",
+        "pending_hod",
+        "pending_coordinator",
+    ]
+    candidates = (
+        db.query(Paper)
+        .filter(
+            Paper.supervisor_id.is_(None),
+            Paper.status.in_(waiting_statuses),
+        )
+        .order_by(Paper.created_at.asc(), Paper.id.asc())
+        .all()
+    )
+    if not candidates:
+        return None
+
+    sup_dept = (sup.department or "").strip().lower()
+    sup_school = (sup.school or "").strip().lower()
+    sup_keywords = {
+        w.strip().lower()
+        for w in f"{sup.specialization or ''} {sup.research_interests or ''}".replace(",", " ").replace(";", " ").split()
+        if len(w.strip()) >= 4
+    }
+
+    best_paper = None
+    best_score = 0
+    for cand in candidates:
+        score = 0
+        cand_disc = (cand.discipline or "").strip().lower()
+        cand_text = f"{cand.title or ''} {cand.abstract or ''} {cand_disc}".lower()
+        cand_student = db.query(User).filter(User.id == cand.created_by_id).first() if cand.created_by_id else None
+        cand_dept = (cand_student.department or "").strip().lower() if cand_student else ""
+        cand_school = (cand_student.school or "").strip().lower() if cand_student else ""
+
+        if sup_dept and (sup_dept == cand_disc or sup_dept == cand_dept or sup_dept in cand_disc or cand_disc in sup_dept):
+            score += 50
+        elif sup_school and sup_school == cand_school:
+            score += 15
+
+        for kw in sup_keywords:
+            if kw in cand_text:
+                score += 12
+
+        if score > best_score:
+            best_score = score
+            best_paper = cand
+
+    if not best_paper or best_score <= 0:
+        return None
+
+    old_status = best_paper.status
+    best_paper.supervisor_id = sup.id
+    if best_paper.status in {"phase1_proposal_submitted", "pending", "pending_hod", "pending_coordinator", "phase2_pending_supervisor", "phase2_pending_coordinator"}:
+        best_paper.status = "phase1_topic_accepted"
+    db.add(best_paper)
+    _record_workflow_event(
+        db,
+        paper_id=best_paper.id,
+        event_type="auto_backfill_supervisor",
+        actor_id=actor.id if actor else sup.id,
+        actor_role="system",
+        from_status=old_status,
+        to_status=best_paper.status,
+        message=f"Auto-assigned to supervisor {sup.full_name or sup.email} (slot opened: {active_count}/{ceiling} active; field match score {best_score}).",
+    )
+    db.commit()
+    db.refresh(best_paper)
+
+    # Notify both supervisor and student
+    create_notification(
+        db,
+        user_id=sup.id,
+        paper_id=best_paper.id,
+        ntype="supervisor_auto_assigned",
+        message=f"Slot Auto-Fill ({active_count + 1}/{ceiling}): Because you completed a student's work, waiting project '{best_paper.title}' (matching your field) has been automatically assigned to you.",
+    )
+    _notify_student(
+        db,
+        best_paper,
+        f"Good news! Supervisor {sup.full_name or sup.email} had an open supervision slot in your field and has been automatically assigned to your thesis '{best_paper.title}'.",
+    )
+    try:
+        from app.api.routes.platform import record_audit_event
+        record_audit_event(
+            db,
+            actor=actor or sup,
+            category="SUPERVISOR_AUTO_ASSIGN",
+            action="Auto-Filled Freed Supervisor Slot",
+            target_type="Paper",
+            target_id=best_paper.id,
+            details=f"Supervisor {sup.full_name or sup.email} dropped to {active_count}/{ceiling} active students; system auto-assigned waiting student paper #{best_paper.id} ('{best_paper.title}') matching field (score={best_score}).",
+        )
+    except Exception:
+        pass
+    return best_paper
+
+
 @router.post("/papers/{paper_id}/complete-phase3", response_model=PaperRead)
 def complete_phase3(
     paper_id: int,
@@ -3623,6 +3766,7 @@ def complete_phase3(
         f"Phase 3 Complete: All 5 chapters approved by supervisor for '{paper.title}'. Examiners need to be assigned."
     )
     _notify_student(db, paper, "Congratulations! Your supervisor approved all 5 chapters. The HOD or Project Coordinator will now assign internal and external examiners.")
+    _auto_backfill_supervisor_slot(db, paper.supervisor_id, actor=current_user)
     
     return _to_paper_read(paper, db, current_user)
 
@@ -3988,6 +4132,7 @@ def supervisor_approve_corrections(
         paper,
         f"Supervisor approved corrections for '{paper.title}', awaiting final sign-off."
     )
+    _auto_backfill_supervisor_slot(db, paper.supervisor_id, actor=current_user)
     
     return _to_paper_read(paper, db, current_user)
 

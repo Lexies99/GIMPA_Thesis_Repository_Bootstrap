@@ -33,6 +33,8 @@ def create_app() -> FastAPI:
     import app.models.notification
     import app.models.tag
     import app.models.thesis_system
+    import app.models.phd_system
+    import app.models.platform_features
 
     Base.metadata.create_all(bind=engine)
     ensure_user_role_column()

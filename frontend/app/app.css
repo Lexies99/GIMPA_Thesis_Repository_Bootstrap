@@ -456,15 +456,21 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 @media (max-width: 767px) {
+  html, body {
+    overflow-x: hidden;
+    font-size: 14px;
+  }
   .gimpa-sidebar {
     position: fixed;
     top: 64px;
     bottom: 0;
     left: 0;
     z-index: 90;
-    width: 260px !important;
+    width: min(275px, 84vw) !important;
+    padding: 20px 14px !important;
+    overflow-y: auto;
     transform: translateX(-100%);
-    box-shadow: 8px 0 24px rgba(0, 0, 0, 0.18);
+    box-shadow: 8px 0 24px rgba(0, 0, 0, 0.24);
   }
   .gimpa-sidebar.open {
     transform: translateX(0) !important;
@@ -483,5 +489,60 @@ h1, h2, h3, h4, h5, h6 {
     background: rgba(15, 20, 14, 0.55);
     backdrop-filter: blur(2px);
     z-index: 85;
+  }
+  .gimpa-header {
+    padding: 0 12px !important;
+    height: 58px !important;
+  }
+  .gimpa-main-content {
+    padding: 16px 12px 36px !important;
+  }
+  h1 {
+    font-size: 22px !important;
+    line-height: 1.25 !important;
+  }
+  h2 {
+    font-size: 17px !important;
+  }
+  h3 {
+    font-size: 15.5px !important;
+  }
+  .ta-card, .fp-card, .fp-olive-card {
+    padding: 16px !important;
+    border-radius: 12px !important;
+  }
+  .fp-entity-row {
+    padding: 14px 16px !important;
+    gap: 12px !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+  }
+  .fp-subnav-pill, [role="tab"] {
+    padding: 7px 12px !important;
+    font-size: 12px !important;
+    gap: 6px !important;
+  }
+  .overflow-x-auto {
+    -webkit-overflow-scrolling: touch;
+    margin-left: -2px;
+    margin-right: -2px;
+  }
+  table, .fp-table {
+    min-width: 560px;
+  }
+  thead th, td {
+    padding: 10px 10px !important;
+    font-size: 12px !important;
+  }
+  [role="dialog"],
+  [data-state="open"][role="dialog"] {
+    width: calc(100vw - 24px) !important;
+    max-width: calc(100vw - 24px) !important;
+    padding: 18px !important;
+    max-height: 88vh !important;
+    overflow-y: auto !important;
+  }
+  input:not([type="checkbox"]):not([type="radio"]), textarea, select {
+    font-size: 14px !important;
   }
 }

@@ -389,6 +389,27 @@ def admin_create_user(
 
         db.commit()
         db.refresh(created)
+        try:
+            from app.api.routes.platform import record_audit_event
+            registrar_name = current_admin.full_name or current_admin.email
+            if payload.role in {"student", "member"}:
+                create_notification(
+                    db,
+                    user_id=created.id,
+                    ntype="terms_issued",
+                    message=f"Welcome to GIMPA Thesis Repository! {registrar_name} (who registered your account) has issued the Student Terms & Conditions for your review and acceptance.",
+                )
+            record_audit_event(
+                db,
+                actor=current_admin,
+                category="USER_MGMT",
+                action=f"Registered {payload.role} account",
+                target_type="User",
+                target_id=created.id,
+                details=f"{registrar_name} registered {created.full_name or created.email} ({created.email}, role={payload.role}) and issued institutional Terms & Conditions.",
+            )
+        except Exception:
+            pass
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
@@ -460,6 +481,27 @@ def create_external_examiner_account(
         db.add(created)
         db.commit()
         db.refresh(created)
+        try:
+            from app.api.routes.platform import record_audit_event
+            registrar_name = current_admin.full_name or current_admin.email
+            if payload.role in {"student", "member"}:
+                create_notification(
+                    db,
+                    user_id=created.id,
+                    ntype="terms_issued",
+                    message=f"Welcome to GIMPA Thesis Repository! {registrar_name} (who registered your account) has issued the Student Terms & Conditions for your review and acceptance.",
+                )
+            record_audit_event(
+                db,
+                actor=current_admin,
+                category="USER_MGMT",
+                action=f"Registered {payload.role} account",
+                target_type="User",
+                target_id=created.id,
+                details=f"{registrar_name} registered {created.full_name or created.email} ({created.email}, role={payload.role}) and issued institutional Terms & Conditions.",
+            )
+        except Exception:
+            pass
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 

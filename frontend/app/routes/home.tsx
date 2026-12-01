@@ -10,6 +10,9 @@ import { AccountManagement } from '../components/library/AccountManagement';
 import { Profile } from '../components/library/Profile';
 import { PhdHub } from '../components/library/PhdHub';
 import { MyThesisSubmissions, isSubmissionActive } from '../components/library/MyThesisSubmissions';
+import { ProjectWorkSection } from '../components/library/ProjectWorkSection';
+import { ThesisArchives } from '../components/library/ThesisArchives';
+import { AuditAndTerms } from '../components/library/AuditAndTerms';
 import { useAuth } from '../context/AuthContext';
 import {
   Book,
@@ -31,8 +34,20 @@ import {
   Sun,
   Moon,
   FileText,
+  Briefcase,
+  Archive,
+  ShieldCheck,
 } from 'lucide-react';
-import { apiGetPendingPapers, apiGetNotifications, apiMarkNotificationRead, apiGetMyPapers, type ApiNotification } from '../lib/api';
+import {
+  apiGetPendingPapers,
+  apiGetNotifications,
+  apiMarkNotificationRead,
+  apiGetMyPapers,
+  apiGetTermsStatus,
+  apiAcceptTerms,
+  type ApiNotification,
+  type ApiTermsStatusResponse,
+} from '../lib/api';
 
 export function meta({}: Route.MetaArgs) {
   return [
@@ -57,6 +72,9 @@ export default function Home() {
   const [notifications, setNotifications] = useState<ApiNotification[]>([]);
   const [showNotifications, setShowNotifications] = useState(false);
   const [hasActiveSubmission, setHasActiveSubmission] = useState(false);
+  const [termsStatus, setTermsStatus] = useState<ApiTermsStatusResponse | null>(null);
+  const [showTermsModal, setShowTermsModal] = useState(false);
+  const [acceptingTerms, setAcceptingTerms] = useState(false);
 
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     if (typeof window !== 'undefined') {
@@ -231,17 +249,44 @@ export default function Home() {
     return () => { cancelled = true; };
   }, [isAuthenticated, user?.role, activeTab]);
 
+  useEffect(() => {
+    let cancelled = false;
+    const loadTerms = async () => {
+      const token = localStorage.getItem('murrs_access_token');
+      if (!token || !isAuthenticated || user?.role === 'guest') {
+        if (!cancelled) setTermsStatus(null);
+        return;
+      }
+      try {
+        const res = await apiGetTermsStatus(token);
+        if (!cancelled) {
+          setTermsStatus(res);
+          if (!res.accepted_current && res.active_policy) {
+            setShowTermsModal(true);
+          }
+        }
+      } catch {
+        if (!cancelled) setTermsStatus(null);
+      }
+    };
+    void loadTerms();
+    return () => { cancelled = true; };
+  }, [isAuthenticated, user?.id, user?.role]);
+
   const isStudentRole = !!user && (user.role === 'student' || user.role === 'member');
 
   const navItems = ([
-    { tab: 'dashboard',   label: 'Dashboard & Reports',   icon: BarChart3,     show: isAuthenticated && user?.role !== 'guest' },
-    { tab: 'submissions', label: 'My Thesis Submissions', icon: FileText,      show: isAuthenticated && isStudentRole, badge: hasActiveSubmission ? 1 : null },
-    { tab: 'catalog',     label: 'Catalog',               icon: Book,          show: true },
-    { tab: 'search',      label: 'Search & Discovery',    icon: Search,        show: true },
-    { tab: 'approval',    label: 'Approval Workflow',     icon: BookOpen,      show: isReviewer, badge: overdueCount > 0 ? overdueCount : null },
-    { tab: 'phd',         label: 'PhD Hub',               icon: GraduationCap, show: canViewPhdHub },
-    { tab: 'librarian',   label: 'Schools and users',     icon: Building2,     show: isAdministrationUser },
-    { tab: 'profile',     label: 'My Profile',            icon: User,          show: isAuthenticated && user?.role !== 'guest' },
+    { tab: 'dashboard',    label: 'Dashboard & Reports',   icon: BarChart3,     show: isAuthenticated && user?.role !== 'guest' },
+    { tab: 'submissions',  label: 'My Thesis Submissions', icon: FileText,      show: isAuthenticated && isStudentRole, badge: hasActiveSubmission ? 1 : null },
+    { tab: 'project-work', label: 'Project Work',          icon: Briefcase,     show: isAuthenticated && user?.role !== 'guest' },
+    { tab: 'catalog',      label: 'Catalog',               icon: Book,          show: true },
+    { tab: 'archives',     label: 'Archives',              icon: Archive,       show: isAuthenticated && user?.role !== 'guest' },
+    { tab: 'search',       label: 'Search & Discovery',    icon: Search,        show: true },
+    { tab: 'approval',     label: 'Approval Workflow',     icon: BookOpen,      show: isReviewer, badge: overdueCount > 0 ? overdueCount : null },
+    { tab: 'phd',          label: 'PhD Hub',               icon: GraduationCap, show: canViewPhdHub },
+    { tab: 'librarian',    label: 'Schools and users',     icon: Building2,     show: isAdministrationUser },
+    { tab: 'audit-terms',  label: 'Audit Track & Terms',   icon: ShieldCheck,   show: isAuthenticated && user?.role !== 'guest' },
+    { tab: 'profile',      label: 'My Profile',            icon: User,          show: isAuthenticated && user?.role !== 'guest' },
   ] as Array<{tab:string;label:string;icon:React.ElementType;show:boolean|undefined;badge?:number|null}>).filter(item => item.show);
 
   return (
@@ -311,12 +356,13 @@ export default function Home() {
               <Globe style={{ width: 18, height: 18, strokeWidth: 2.2 }} />
             </div>
             <span style={{
-              fontSize: 17,
+              fontSize: isMobile ? 14.5 : 17,
               fontWeight: 600,
               color: 'var(--text-main)',
               letterSpacing: '-0.01em',
+              whiteSpace: 'nowrap',
             }}>
-              GIMPA Repository
+              {isMobile ? 'GIMPA Repo' : 'GIMPA Repository'}
             </span>
           </button>
         </div>
@@ -459,7 +505,7 @@ export default function Home() {
                   position: 'absolute',
                   right: 0,
                   top: 'calc(100% + 10px)',
-                  width: 340,
+                  width: isMobile ? 'min(310px, calc(100vw - 24px))' : 340,
                   maxHeight: 380,
                   overflowY: 'auto',
                   background: 'var(--bg-card)',
@@ -720,10 +766,13 @@ export default function Home() {
             </div>
           )}
 
-          {activeTab === 'catalog'     && <PublicCatalog />}
-          {activeTab === 'search'      && <SearchDiscovery />}
-          {activeTab === 'submissions' && isAuthenticated && user?.role !== 'guest' && <MyThesisSubmissions />}
-          {activeTab === 'dashboard'   && isAuthenticated && user?.role !== 'guest' && (
+          {activeTab === 'catalog'      && <PublicCatalog />}
+          {activeTab === 'search'       && <SearchDiscovery />}
+          {activeTab === 'submissions'  && isAuthenticated && user?.role !== 'guest' && <MyThesisSubmissions />}
+          {activeTab === 'project-work' && isAuthenticated && user?.role !== 'guest' && <ProjectWorkSection />}
+          {activeTab === 'archives'     && isAuthenticated && user?.role !== 'guest' && <ThesisArchives />}
+          {activeTab === 'audit-terms'  && isAuthenticated && user?.role !== 'guest' && <AuditAndTerms />}
+          {activeTab === 'dashboard'    && isAuthenticated && user?.role !== 'guest' && (
             <Dashboard userRole={user?.role || 'student'} onTabChange={handleTabChange} />
           )}
           {activeTab === 'phd' && canViewPhdHub && <PhdHub />}
@@ -741,6 +790,107 @@ export default function Home() {
           )}
         </main>
       </div>
+
+      {/* Terms & Conditions Acceptance Modal (Issued by Registrar to Students / Registrants) */}
+      {showTermsModal && termsStatus && !termsStatus.accepted_current && termsStatus.active_policy && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 120,
+            background: 'rgba(15, 20, 14, 0.62)',
+            backdropFilter: 'blur(3px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <div
+            style={{
+              background: 'var(--bg-card)',
+              border: '1px solid var(--border-color)',
+              borderRadius: 16,
+              maxWidth: 560,
+              width: '100%',
+              maxHeight: '88vh',
+              overflowY: 'auto',
+              padding: isMobile ? 20 : 28,
+              boxShadow: '0 24px 64px rgba(0,0,0,0.3)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 16,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 19, fontWeight: 700, color: 'var(--text-main)' }}>
+                  {termsStatus.active_policy.title}
+                </h3>
+                <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>
+                  Version {termsStatus.active_policy.version} · Issued by <strong>{termsStatus.issued_by_name}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowTermsModal(false)}
+                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 4 }}
+                title="Review later"
+              >
+                <X style={{ width: 18, height: 18 }} />
+              </button>
+            </div>
+
+            <div
+              style={{
+                background: 'var(--bg-main)',
+                border: '1px solid var(--border-color)',
+                borderRadius: 12,
+                padding: 16,
+                fontSize: 13,
+                lineHeight: 1.6,
+                whiteSpace: 'pre-wrap',
+                color: 'var(--text-sub)',
+                maxHeight: 280,
+                overflowY: 'auto',
+              }}
+            >
+              {termsStatus.active_policy.content}
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="btn-fp-outline"
+                style={{ padding: '9px 16px', fontSize: 13 }}
+                onClick={() => setShowTermsModal(false)}
+              >
+                Remind me later
+              </button>
+              <button
+                type="button"
+                className="btn-fp-olive"
+                disabled={acceptingTerms}
+                style={{ padding: '9px 18px', fontSize: 13 }}
+                onClick={async () => {
+                  const token = localStorage.getItem('murrs_access_token');
+                  if (!token) return;
+                  setAcceptingTerms(true);
+                  try {
+                    await apiAcceptTerms(token, termsStatus.audience, termsStatus.issued_by_name || undefined);
+                    setTermsStatus((prev) => (prev ? { ...prev, accepted_current: true } : prev));
+                    setShowTermsModal(false);
+                  } finally {
+                    setAcceptingTerms(false);
+                  }
+                }}
+              >
+                {acceptingTerms ? 'Recording...' : 'I Agree & Accept Terms'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
@@ -6,7 +6,7 @@ import { Label } from '../components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select'
 import { useAuth } from '../context/AuthContext'
 import { AlertCircle, Globe, UserPlus } from 'lucide-react'
-import type { ApiUserRole } from '../lib/api'
+import { apiGetPublicTerms, type ApiTermsPolicy, type ApiUserRole } from '../lib/api'
 
 const SCHOOL_OPTIONS = [
   'Business School',
@@ -79,8 +79,19 @@ export default function SignupPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const [acceptedTerms, setAcceptedTerms] = useState(false)
+  const [showTermsPreview, setShowTermsPreview] = useState(false)
+  const [registrarTerms, setRegistrarTerms] = useState<ApiTermsPolicy | null>(null)
   const { createAccount } = useAuth()
   const navigate = useNavigate()
+
+  useEffect(() => {
+    apiGetPublicTerms()
+      .then((res) => {
+        if (res?.registrar) setRegistrarTerms(res.registrar)
+      })
+      .catch(() => {})
+  }, [])
   const academicAreaOptions = useMemo(
     () => ACADEMIC_AREA_OPTIONS_BY_SCHOOL[school] || [],
     [school],
@@ -132,6 +143,10 @@ export default function SignupPage() {
     }
     if (finalPassword.length < 5) {
       setError('Password must not be less than 5 characters')
+      return
+    }
+    if (!acceptedTerms) {
+      setError('You must accept the GIMPA System Terms & Conditions before registering.')
       return
     }
 
@@ -305,6 +320,34 @@ export default function SignupPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Create your password"
               />
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-[#fafbf8] border border-[#eaece4] space-y-2">
+              <label className="flex items-start gap-2.5 text-[12.5px] text-[#3c443a] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={acceptedTerms}
+                  onChange={(e) => setAcceptedTerms(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded shrink-0"
+                />
+                <span>
+                  I accept the{' '}
+                  <button
+                    type="button"
+                    onClick={() => setShowTermsPreview((p) => !p)}
+                    className="font-bold underline text-[#5a6552] cursor-pointer"
+                  >
+                    GIMPA Registrant & Institutional Terms and Conditions
+                  </button>{' '}
+                  and agree to issue the Student Terms & Conditions to any students I register on the platform.
+                </span>
+              </label>
+              {showTermsPreview && (
+                <div className="p-3 rounded-lg bg-white border border-[#eaece4] text-[11.5px] text-[#6e766b] whitespace-pre-wrap max-h-40 overflow-y-auto">
+                  {registrarTerms?.content ||
+                    'By registering to use the GIMPA Thesis Repository, you agree to uphold academic integrity, data privacy, audit trail accountability, and to issue Student Terms & Conditions to students you register.'}
+                </div>
+              )}
             </div>
 
             <div className="pt-2 space-y-3">

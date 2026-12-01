@@ -53,10 +53,14 @@ upload_dir_recursive(os.path.join(LOCAL_ROOT, 'frontend', 'build', 'server'), f"
 # Also upload modified frontend/app source files and backend files
 upload_dir_recursive(os.path.join(LOCAL_ROOT, 'frontend', 'app'), f"{REMOTE_APP_DIR}/frontend/app")
 backend_rel_files = [
+    'app/main.py',
+    'app/api/router.py',
     'app/api/routes/papers.py',
     'app/api/routes/users.py',
     'app/api/routes/phd.py',
+    'app/api/routes/platform.py',
     'app/models/phd_system.py',
+    'app/models/platform_features.py',
     'app/schemas/user.py',
     'app/schemas/phd.py',
     'app/services/import_service.py',
